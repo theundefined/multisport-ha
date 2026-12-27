@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import datetime
+import json
 import logging
 from typing import Any, Dict, List
 
+import httpx
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
-from multisport_py import AuthenticationError, MultisportClient, MultisportError
+from multisport_py import MultisportClient, MultisportError
 
+from .api import describe_error, is_invalid_credentials
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,7 +35,16 @@ class MultisportDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
         self.client = client
         self.entry = entry
         self._last_updated_time: datetime.datetime | None = None
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=update_interval)
+        # Repeating a rejected password could get the account locked. A successful
+        # reauth reloads the entry, which creates a new coordinator.
+        self._credentials_rejected = False
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=update_interval,
+        )
 
     @property
     def last_updated_time(self) -> datetime.datetime | None:
@@ -40,6 +53,9 @@ class MultisportDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
     async def _async_update_data(self) -> Dict[str, Any]:
         """Update data via MultiSport API."""
+        if self._credentials_rejected:
+            raise ConfigEntryAuthFailed("MultiSport rejected the saved password")
+
         data: Dict[str, Any] = {}
         try:
             # Login should already be handled by config_flow, but ensure it's active
@@ -111,7 +127,7 @@ class MultisportDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     card["remaining_visits"] = limits.get("remainingVisits")
 
                     # Fetch history (e.g., last 30 days)
-                    today = datetime.date.today()
+                    today = dt_util.now().date()
                     thirty_days_ago = today - datetime.timedelta(days=30)
                     history = await self.client.get_card_history(
                         card_id,
@@ -122,10 +138,11 @@ class MultisportDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
                     # Extract last visit details
                     card["last_visit"] = None
+                    card["last_visit_date"] = None
                     if history:
                         # History is a list of monthly summaries, each with a 'visits' list
                         # Find the latest visit across all monthly summaries
-                        latest_visit_date = None
+                        latest_visit_date: datetime.datetime | None = None
                         latest_visit_details = None
                         for monthly_summary in history:
                             for visit in monthly_summary.get("visits", []):
@@ -152,17 +169,9 @@ class MultisportDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                                         visit_time_str,
                                     )
 
-                        if latest_visit_details:
+                        if latest_visit_date:
                             card["last_visit"] = latest_visit_details
-                            # Add a flag if visit was today
-                            if latest_visit_date and latest_visit_date.date() == today:
-                                card["used_today"] = True
-                            else:
-                                card["used_today"] = False
-                        else:
-                            card["used_today"] = False
-                    else:
-                        card["used_today"] = False
+                            card["last_visit_date"] = latest_visit_date.date()
 
                     data[card_id] = card  # Store processed card data keyed by card_id
 
@@ -170,13 +179,15 @@ class MultisportDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 dt_util.utcnow()
             )  # Set last updated time on success
 
-        except AuthenticationError as exc:
+        except (MultisportError, httpx.HTTPError, json.JSONDecodeError) as exc:
+            # The client logs in again by itself when its session expires
+            if is_invalid_credentials(exc):
+                self._credentials_rejected = True
+                raise ConfigEntryAuthFailed(
+                    "MultiSport rejected the saved password"
+                ) from exc
             raise UpdateFailed(
-                "Authentication failed. Please re-configure the integration."
-            ) from exc
-        except MultisportError as exc:
-            raise UpdateFailed(
-                f"Error communicating with MultiSport API: {exc}"
+                f"Error communicating with MultiSport API: {describe_error(exc)}"
             ) from exc
         except Exception as exc:  # Catch any other unexpected errors
             _LOGGER.exception("Unexpected error when updating MultiSport data")

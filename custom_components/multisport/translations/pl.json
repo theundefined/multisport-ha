@@ -8,14 +8,33 @@
                     "username": "Nazwa użytkownika",
                     "password": "Hasło"
                 }
+            },
+            "reauth_confirm": {
+                "title": "Zaloguj się ponownie do MultiSport",
+                "description": "MultiSport odrzucił zapisane hasło dla {username}. Podaj aktualne hasło.",
+                "data": {
+                    "password": "Hasło"
+                }
             }
         },
         "error": {
-            "cannot_connect": "Nie udało się połączyć z MultiSport. Sprawdź nazwę użytkownika i hasło.",
+            "cannot_connect": "Nie udało się połączyć z MultiSport. Spróbuj ponownie później.",
+            "invalid_auth": "Nieprawidłowa nazwa użytkownika lub hasło.",
             "unknown": "Wystąpił nieoczekiwany błąd."
         },
         "abort": {
-            "already_configured": "To konto MultiSport jest już skonfigurowane."
+            "already_configured": "To konto MultiSport jest już skonfigurowane.",
+            "reauth_successful": "Zapisano nowe hasło."
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Opcje MultiSport",
+                "data": {
+                    "update_interval": "Częstotliwość odświeżania (minuty)"
+                }
+            }
         }
     },
     "entity": {

@@ -28,6 +28,12 @@ Ta integracja może być zainstalowana przez HACS (Home Assistant Community Stor
 
 Integracja wymaga nazwy użytkownika i hasła do MultiSport.
 
+W opcjach integracji możesz zmienić częstotliwość odświeżania (domyślnie co 60 minut, minimum 1). Usługa `multisport.force_update` od razu odświeża wszystkie skonfigurowane konta.
+
+Gdy MultiSport odrzuci zapisane hasło (np. po jego zmianie), Home Assistant poprosi o nowe. Do tego czasu integracja nie loguje się ponownie, aby nie zablokować konta. Przy awarii serwera encje są niedostępne, a integracja ponawia próby sama.
+
+Wymagany jest Home Assistant 2024.12 lub nowszy.
+
 ## Wsparcie
 
 Jeśli masz jakiekolwiek problemy, otwórz zgłoszenie w repozytorium GitHub.
@@ -68,6 +74,12 @@ This integration can be installed via HACS (Home Assistant Community Store).
 ## Configuration
 
 The integration requires your MultiSport username and password.
+
+In the integration's options you can change the update interval (60 minutes by default, at least 1). The `multisport.force_update` service updates all configured accounts at once.
+
+When MultiSport rejects the saved password (e.g. after you change it), Home Assistant asks for the new one. Until then the integration doesn't log in again, so that the account doesn't get locked. When the server is down, entities are unavailable and the integration keeps retrying by itself.
+
+Home Assistant 2024.12 or newer is required.
 
 ## Support
 
