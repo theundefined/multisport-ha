@@ -8,14 +8,33 @@
                     "username": "Username",
                     "password": "Password"
                 }
+            },
+            "reauth_confirm": {
+                "title": "Sign in to MultiSport again",
+                "description": "MultiSport rejected the saved password for {username}. Enter the current one.",
+                "data": {
+                    "password": "Password"
+                }
             }
         },
         "error": {
-            "cannot_connect": "Failed to connect to MultiSport. Please check your username and password.",
+            "cannot_connect": "Failed to connect to MultiSport. Please try again later.",
+            "invalid_auth": "Wrong username or password.",
             "unknown": "An unexpected error occurred."
         },
         "abort": {
-            "already_configured": "This MultiSport account is already configured."
+            "already_configured": "This MultiSport account is already configured.",
+            "reauth_successful": "The new password has been saved."
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "MultiSport options",
+                "data": {
+                    "update_interval": "Update interval (minutes)"
+                }
+            }
         }
     },
     "entity": {

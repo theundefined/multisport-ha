@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import cast  # Re-import cast
+from typing import cast
 
+import homeassistant.helpers.config_validation as cv
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryNotReady
-from multisport_py import MultisportClient  # Re-import MultisportClient
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    ServiceValidationError,
+)
+from homeassistant.helpers.typing import ConfigType
 
-from .api import MultisportApi
+from .api import CannotConnect, InvalidAuth, MultisportApi
 from .const import (
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
@@ -23,6 +28,30 @@ from .const import (
 from .coordinator import MultisportDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+def _update_interval(entry: ConfigEntry) -> timedelta:
+    """Return the configured update interval."""
+    minutes = entry.options.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
+    # The options form used to accept 0, which means polling without a break
+    return timedelta(minutes=max(1, minutes))
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the service, common to all accounts."""
+
+    async def async_force_update(call: ServiceCall) -> None:
+        """Handle the service call to force an update."""
+        coordinators = list(hass.data.get(DOMAIN, {}).values())
+        if not coordinators:
+            raise ServiceValidationError("No MultiSport account is loaded")
+        for coordinator in coordinators:
+            await coordinator.async_request_refresh()
+
+    hass.services.async_register(DOMAIN, SERVICE_FORCE_UPDATE, async_force_update)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -36,23 +65,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         password=entry.data[CONF_PASSWORD],
     )
 
-    if not await api.async_authenticate():
-        raise ConfigEntryNotReady("Failed to authenticate with MultiSport.")
+    try:
+        client = await api.async_authenticate()
+    except InvalidAuth as err:
+        # Asks for a new password. ConfigEntryNotReady would keep retrying the rejected one.
+        raise ConfigEntryAuthFailed(str(err)) from err
+    except CannotConnect as err:
+        raise ConfigEntryNotReady(str(err)) from err
 
-    update_interval_minutes = entry.options.get(
-        CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL.seconds / 60
-    )
-    update_interval = timedelta(minutes=update_interval_minutes)
-
-    # Cast api.client to MultisportClient because mypy thinks it could be None
     coordinator = MultisportDataUpdateCoordinator(
         hass,
-        client=cast(MultisportClient, api.client),
+        client=client,
         entry=entry,
-        update_interval=update_interval,
+        update_interval=_update_interval(entry),
     )
 
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        await client.close()
+        raise
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     # --- Options Listener ---
@@ -60,18 +92,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # --- Platform Setup ---
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    # --- Service Registration ---
-    async def async_force_update(call: ServiceCall) -> None:
-        """Handle the service call to force an update."""
-        _LOGGER.info("Service 'multisport.force_update' called")
-        await coordinator.async_request_refresh()
-
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_FORCE_UPDATE,
-        async_force_update,
-    )
 
     return True
 
@@ -86,11 +106,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator: MultisportDataUpdateCoordinator = hass.data[DOMAIN].pop(
             entry.entry_id
         )
-        if coordinator.client:
-            await coordinator.client.close()
-
-        # Remove the service
-        hass.services.async_remove(DOMAIN, SERVICE_FORCE_UPDATE)
+        await coordinator.client.close()
 
     return cast(bool, unload_ok)  # Cast to bool to satisfy mypy
 
@@ -99,10 +115,8 @@ async def async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Handle options update."""
     _LOGGER.debug("Handling MultiSport options update")
     coordinator: MultisportDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    update_interval_minutes = entry.options.get(
-        CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL.seconds / 60
-    )
-    coordinator.update_interval = timedelta(minutes=update_interval_minutes)
-    _LOGGER.info(
-        "MultiSport update interval set to %s minutes", update_interval_minutes
-    )
+    update_interval = _update_interval(entry)
+    if update_interval != coordinator.update_interval:
+        coordinator.update_interval = update_interval
+        # The next update is already scheduled at the old interval
+        await coordinator.async_request_refresh()

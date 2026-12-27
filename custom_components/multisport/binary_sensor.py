@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import datetime
 import logging
-from typing import List, Optional, cast
+from typing import List
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import MultisportDataUpdateCoordinator
@@ -100,8 +103,24 @@ class MultisportUsedTodayBinarySensor(MultisportBaseBinarySensor):
         super().__init__(coordinator, card_id, device_info, card_holder_name)
         self._attr_unique_id = f"{card_id}_used_today"
 
+    async def async_added_to_hass(self) -> None:
+        """Turn off at midnight, without waiting for the next update."""
+        await super().async_added_to_hass()
+
+        @callback
+        def handle_midnight(now: datetime.datetime) -> None:
+            self.async_write_ha_state()
+
+        self.async_on_remove(
+            async_track_time_change(
+                self.hass, handle_midnight, hour=0, minute=0, second=0
+            )
+        )
+
     @property
     def is_on(self) -> bool | None:
         """Return True if the binary sensor is on."""
-        card_data = self.coordinator.data.get(self._card_id, {})
-        return cast(Optional[bool], card_data.get("used_today"))
+        card_data = self.coordinator.data.get(self._card_id)
+        if card_data is None:
+            return None
+        return bool(card_data["last_visit_date"] == dt_util.now().date())

@@ -15,6 +15,7 @@ test = [
     "pytest-asyncio",
     "pytest-httpx",
     "pytest-homeassistant-custom-component",
+    "multisport-py>=0.2.0",  # Same as in manifest.json
 ]
 dev = [
     "ruff",

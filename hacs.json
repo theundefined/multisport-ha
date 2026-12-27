@@ -1,5 +1,6 @@
 {
   "name": "MultiSport",
   "render_readme": true,
-  "country": "PL"
+  "country": "PL",
+  "homeassistant": "2024.12.0"
 }
