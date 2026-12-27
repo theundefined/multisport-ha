@@ -138,8 +138,12 @@ class OptionsFlow(config_entries.OptionsFlow):
                 {
                     vol.Optional(
                         CONF_UPDATE_INTERVAL,
-                        default=self.config_entry.options.get(
-                            CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+                        # Earlier versions accepted 0
+                        default=max(
+                            1,
+                            self.config_entry.options.get(
+                                CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+                            ),
                         ),
                     ): vol.All(int, vol.Range(min=1)),
                 }

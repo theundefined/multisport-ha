@@ -87,6 +87,14 @@ async def test_clients_are_closed(hass, server, monkeypatch) -> None:
     assert all(client.is_closed for client in clients)
 
 
+async def test_options_after_zero_interval(hass, server, entry) -> None:
+    """An interval of 0 saved by an earlier version is not suggested again."""
+    hass.config_entries.async_update_entry(entry, options={"update_interval": 0})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["data_schema"]({}) == {"update_interval": 1}
+
+
 async def test_options(hass, server, loaded_entry) -> None:
     """The update interval can be changed, but not to zero."""
     result = await hass.config_entries.options.async_init(loaded_entry.entry_id)
